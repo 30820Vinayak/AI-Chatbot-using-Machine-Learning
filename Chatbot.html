@@ -1,0 +1,1082 @@
+<!doctype html>
+<html lang="en">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Agent Assistant</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+        body {
+            box-sizing: border-box;
+            height: 100%;
+            margin: 0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        html {
+            height: 100%;
+        }
+        .chat-container {
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .message-bubble {
+            animation: slideIn 0.4s ease-out;
+        }
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(15px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .typing-indicator {
+            display: none;
+            align-items: center;
+            gap: 6px;
+            padding: 16px 20px;
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            margin: 8px 0;
+            width: fit-content;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        .typing-dot {
+            width: 8px;
+            height: 8px;
+            background: #6366f1;
+            border-radius: 50%;
+            animation: typing 1.4s infinite;
+        }
+        .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+        .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes typing {
+            0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+            30% { transform: translateY(-8px); opacity: 1; }
+        }
+        .confidence-badge {
+            font-size: 10px;
+            padding: 2px 6px;
+            border-radius: 8px;
+            background: rgba(0,0,0,0.1);
+            color: rgba(0,0,0,0.6);
+        }
+        .intent-badge {
+            font-size: 10px;
+            padding: 2px 6px;
+            border-radius: 8px;
+            background: rgba(99, 102, 241, 0.1);
+            color: #6366f1;
+            margin-left: 4px;
+        }
+        .stats-panel {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 16px;
+        }
+        .processing-indicator {
+            display: none;
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 12px;
+            margin-left: 8px;
+        }
+        .settings-panel {
+            position: fixed;
+            top: 0;
+            right: -400px;
+            width: 400px;
+            height: 100vh;
+            background: white;
+            box-shadow: -2px 0 10px rgba(0,0,0,0.1);
+            transition: right 0.3s ease;
+            z-index: 1000;
+            overflow-y: auto;
+        }
+        .settings-panel.open {
+            right: 0;
+        }
+        .settings-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0,0,0,0.5);
+            z-index: 999;
+            display: none;
+        }
+        .settings-overlay.open {
+            display: block;
+        }
+    </style>
+  <style>@view-transition { navigation: auto; }</style>
+  <script src="/_sdk/data_sdk.js" type="text/javascript"></script>
+  <script src="/_sdk/element_sdk.js" type="text/javascript"></script>
+ </head>
+ <body>
+  <div class="chat-container" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);"><!-- Header -->
+   <header class="p-4 border-b border-white/20" style="background: rgba(255, 255, 255, 0.1); backdrop-filter: blur(10px);">
+    <div class="flex items-center justify-between">
+     <div class="flex items-center gap-3">
+      <div class="w-12 h-12 rounded-full flex items-center justify-center text-white text-2xl font-bold" style="background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);">
+       🤖
+      </div>
+      <div>
+       <h1 id="agent-name" class="text-white font-semibold text-xl">AI Expert</h1>
+       <p class="text-white/80 text-sm"><span id="status-text">Ready</span> • <span id="conversation-count">0</span> conversations • <span id="accuracy-rate">0%</span> accuracy</p>
+      </div>
+     </div>
+     <div class="flex items-center gap-2"><button id="settings-btn" class="text-white/70 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10" title="Settings"> ⚙️ </button> <button id="stats-btn" class="text-white/70 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10" title="View Statistics"> 📊 </button> <button id="clear-chat" class="text-white/70 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10" title="Clear conversation"> 🗑️ </button> <button id="export-chat" class="text-white/70 hover:text-white transition-colors p-2 rounded-lg hover:bg-white/10" title="Export data"> 📥 </button>
+     </div>
+    </div><!-- Stats Panel -->
+    <div id="stats-panel" class="stats-panel" style="display: none;">
+     <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-white text-sm">
+      <div class="text-center">
+       <div class="font-semibold text-lg" id="total-queries">
+        0
+       </div>
+       <div class="opacity-80">
+        Total Queries
+       </div>
+      </div>
+      <div class="text-center">
+       <div class="font-semibold text-lg" id="successful-matches">
+        0
+       </div>
+       <div class="opacity-80">
+        Successful Matches
+       </div>
+      </div>
+      <div class="text-center">
+       <div class="font-semibold text-lg" id="avg-confidence">
+        0%
+       </div>
+       <div class="opacity-80">
+        Avg Confidence
+       </div>
+      </div>
+      <div class="text-center">
+       <div class="font-semibold text-lg" id="top-intent">
+        -
+       </div>
+       <div class="opacity-80">
+        Top Intent
+       </div>
+      </div>
+     </div>
+    </div>
+   </header><!-- Chat Messages -->
+   <main class="flex-1 overflow-y-auto p-4 space-y-4" id="chat-messages">
+    <div class="flex items-start gap-3">
+     <div class="w-10 h-10 rounded-full flex items-center justify-center text-white text-lg" style="background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);">
+      🤖
+     </div>
+     <div class="message-bubble max-w-md px-5 py-4 rounded-2xl rounded-tl-md text-gray-800 shadow-lg" style="background: rgba(255, 255, 255, 0.95);">
+      <p id="welcome-text">Hello! I'm your AI Expert with deep knowledge in Artificial Intelligence, Machine Learning, Deep Learning, NLP, and Computer Vision. I can explain everything from neural networks to transformers, CNNs to GANs. Ask me anything about AI/ML!</p>
+      <div class="flex items-center gap-2 mt-2 text-xs"><span class="opacity-60">System initialized</span> <span class="intent-badge">greeting</span>
+      </div>
+     </div>
+    </div><!-- Typing Indicator -->
+    <div class="flex items-start gap-3">
+     <div class="w-10 h-10 rounded-full flex items-center justify-center text-white text-lg" style="background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);">
+      🤖
+     </div>
+     <div class="typing-indicator" id="typing-indicator"><span class="text-sm text-gray-600">Processing</span>
+      <div class="typing-dot"></div>
+      <div class="typing-dot"></div>
+      <div class="typing-dot"></div>
+     </div>
+    </div>
+   </main><!-- Input Area -->
+   <footer class="p-4 border-t border-white/20" style="background: rgba(255, 255, 255, 0.1); backdrop-filter: blur(10px);">
+    <form id="chat-form" class="flex gap-3 items-end">
+     <div class="flex-1"><textarea id="message-input" placeholder="Ask about AI, ML, Deep Learning, NLP, Computer Vision, Neural Networks..." class="w-full px-4 py-3 rounded-2xl border-0 resize-none focus:outline-none focus:ring-2 focus:ring-white/50 text-gray-800 placeholder-gray-500" style="background: rgba(255, 255, 255, 0.95); min-height: 48px; max-height: 120px;" rows="1"></textarea>
+     </div><button type="submit" id="send-button" class="w-12 h-12 rounded-full flex items-center justify-center text-white font-semibold shadow-lg transition-all duration-200 hover:scale-105" style="background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);">
+      <svg width="20" height="20" viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"></line> <polygon points="22,2 15,22 11,13 2,9"></polygon>
+      </svg></button>
+    </form>
+    <div class="processing-indicator" id="processing-indicator">
+     🧠 Analyzing input with NLP...
+    </div>
+   </footer>
+  </div><!-- Settings Panel -->
+  <div class="settings-overlay" id="settings-overlay"></div>
+  <div class="settings-panel" id="settings-panel">
+   <div class="p-6">
+    <div class="flex items-center justify-between mb-6">
+     <h2 class="text-xl font-semibold text-gray-800">Settings</h2><button id="close-settings" class="text-gray-500 hover:text-gray-700 text-2xl">×</button>
+    </div>
+    <div class="space-y-6">
+     <div><label for="agent-name-input" class="block text-sm font-medium text-gray-700 mb-2">Agent Name</label> <input type="text" id="agent-name-input" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" value="AI Expert">
+     </div>
+     <div><label for="welcome-message-input" class="block text-sm font-medium text-gray-700 mb-2">Welcome Message</label> <textarea id="welcome-message-input" rows="4" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">Hello! I'm your AI Expert with deep knowledge in Artificial Intelligence, Machine Learning, Deep Learning, NLP, and Computer Vision. I can explain everything from neural networks to transformers, CNNs to GANs. Ask me anything about AI/ML!</textarea>
+     </div>
+     <div><label for="confidence-threshold-input" class="block text-sm font-medium text-gray-700 mb-2">Confidence Threshold</label> <input type="number" id="confidence-threshold-input" min="0" max="1" step="0.1" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" value="0.7">
+     </div>
+     <div class="grid grid-cols-2 gap-4">
+      <div><label for="primary-color-input" class="block text-sm font-medium text-gray-700 mb-2">Primary Color</label> <input type="color" id="primary-color-input" class="w-full h-10 border border-gray-300 rounded-lg" value="#6366f1">
+      </div>
+      <div><label for="accent-color-input" class="block text-sm font-medium text-gray-700 mb-2">Accent Color</label> <input type="color" id="accent-color-input" class="w-full h-10 border border-gray-300 rounded-lg" value="#8b5cf6">
+      </div>
+     </div><button id="save-settings" class="w-full bg-blue-600 text-white py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors"> Save Settings </button> <button id="reset-settings" class="w-full bg-gray-500 text-white py-2 px-4 rounded-lg hover:bg-gray-600 transition-colors"> Reset to Defaults </button>
+    </div>
+   </div>
+  </div>
+  <script>
+        let conversationData = [];
+        let isProcessing = false;
+        let settings = {
+            agentName: "AI Expert",
+            welcomeMessage: "Hello! I'm your AI Expert with deep knowledge in Artificial Intelligence, Machine Learning, Deep Learning, NLP, and Computer Vision. I can explain everything from neural networks to transformers, CNNs to GANs. Ask me anything about AI/ML!",
+            confidenceThreshold: 0.7,
+            primaryColor: "#6366f1",
+            accentColor: "#8b5cf6"
+        };
+
+        // Comprehensive Intent Database with 100+ patterns including AI/ML expertise
+        const intentsDatabase = {
+            // Greetings & Social
+            greeting: {
+                patterns: ["hello", "hi", "hey", "good morning", "good afternoon", "good evening", "greetings", "howdy", "sup", "what's up"],
+                responses: [
+                    "Hello! I'm your AI agent with deep expertise in AI, Machine Learning, Deep Learning, NLP, and Computer Vision. What would you like to explore?",
+                    "Hi there! I specialize in AI/ML topics and can explain everything from neural networks to transformers. What interests you?",
+                    "Greetings! I'm equipped with comprehensive knowledge of artificial intelligence and its applications. Ask me anything!",
+                    "Hey! I'm your AI expert ready to discuss machine learning, deep learning, NLP, computer vision, and more!"
+                ]
+            },
+            goodbye: {
+                patterns: ["bye", "goodbye", "see you", "farewell", "exit", "quit", "later", "catch you later"],
+                responses: [
+                    "Goodbye! It was great helping you today. Feel free to return anytime!",
+                    "See you later! I'll be here whenever you need assistance.",
+                    "Farewell! Thanks for the engaging conversation.",
+                    "Bye! Hope I was helpful. Have a wonderful day!"
+                ]
+            },
+            
+            // Time & Date
+            time: {
+                patterns: ["what time", "current time", "time now", "tell me the time", "what's the time"],
+                responses: [`The current time is ${new Date().toLocaleTimeString()}.`]
+            },
+            date: {
+                patterns: ["what date", "today's date", "current date", "what day", "tell me the date"],
+                responses: [`Today is ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}.`]
+            },
+            
+            // Weather
+            weather: {
+                patterns: ["weather", "temperature", "forecast", "sunny", "rainy", "cloudy", "hot", "cold", "climate"],
+                responses: [
+                    "I don't have real-time weather data, but I recommend checking weather.com or your local weather app for accurate forecasts!",
+                    "For current weather conditions, try asking your phone's assistant or checking a weather website. I can help with other questions though!",
+                    "Weather varies by location! For accurate forecasts, check your local meteorological service or weather apps."
+                ]
+            },
+            
+            // Math & Calculations
+            math: {
+                patterns: ["calculate", "math", "add", "subtract", "multiply", "divide", "plus", "minus", "times", "equation"],
+                responses: [
+                    "I can help with basic math! Try asking me something like 'what is 15 + 27?' or 'calculate 144 divided by 12'.",
+                    "I'm ready for math problems! Give me numbers and operations like addition, subtraction, multiplication, or division.",
+                    "Math is one of my strengths! Ask me to calculate anything from simple arithmetic to percentages."
+                ]
+            },
+            
+            // Definitions & Knowledge
+            definition: {
+                patterns: ["what is", "define", "meaning of", "explain", "definition", "tell me about"],
+                responses: [
+                    "I can provide definitions and explanations! What specific term or concept would you like me to explain?",
+                    "I'm equipped with knowledge on many topics. What would you like me to define or explain?",
+                    "Definitions are my specialty! Ask me about any concept, term, or topic you're curious about."
+                ]
+            },
+            
+            // ARTIFICIAL INTELLIGENCE & MACHINE LEARNING - Comprehensive Knowledge Base
+            
+            // Core AI Concepts
+            artificial_intelligence: {
+                patterns: ["artificial intelligence", "AI definition", "what is AI", "AI basics", "AI overview"],
+                responses: [
+                    "Artificial Intelligence (AI) is the simulation of human intelligence in machines programmed to think, learn, and problem-solve. It encompasses machine learning, deep learning, NLP, computer vision, and robotics.",
+                    "AI is a broad field focused on creating intelligent machines that can perform tasks requiring human-like cognitive abilities: reasoning, learning, perception, language understanding, and decision-making.",
+                    "AI systems can be narrow (designed for specific tasks like chess or image recognition) or general (theoretical human-level intelligence across all domains). Current AI is mostly narrow AI."
+                ]
+            },
+            
+            machine_learning: {
+                patterns: ["machine learning", "ML", "what is machine learning", "ML definition", "machine learning basics"],
+                responses: [
+                    "Machine Learning (ML) is a subset of AI where algorithms learn patterns from data without explicit programming. Key types: Supervised (labeled data), Unsupervised (unlabeled data), and Reinforcement Learning (reward-based).",
+                    "ML enables computers to automatically improve performance through experience. Popular algorithms include Linear Regression, Decision Trees, Random Forest, SVM, K-Means, and Neural Networks.",
+                    "Machine Learning workflow: Data Collection → Data Preprocessing → Feature Engineering → Model Selection → Training → Evaluation → Deployment → Monitoring."
+                ]
+            },
+            
+            deep_learning: {
+                patterns: ["deep learning", "DL", "neural networks", "what is deep learning", "deep neural networks", "DNN"],
+                responses: [
+                    "Deep Learning uses multi-layered neural networks (3+ hidden layers) to learn complex patterns. Key architectures: CNNs (images), RNNs/LSTMs (sequences), Transformers (language), GANs (generation).",
+                    "Deep Learning excels at automatic feature extraction from raw data. Applications include image recognition, natural language processing, speech recognition, autonomous vehicles, and game playing (AlphaGo).",
+                    "Popular frameworks: TensorFlow, PyTorch, Keras. Key concepts: Backpropagation, Gradient Descent, Activation Functions (ReLU, Sigmoid, Tanh), Regularization (Dropout, Batch Norm)."
+                ]
+            },
+            
+            // NATURAL LANGUAGE PROCESSING
+            nlp: {
+                patterns: ["NLP", "natural language processing", "text processing", "language models", "NLP techniques"],
+                responses: [
+                    "Natural Language Processing (NLP) enables computers to understand, interpret, and generate human language. Key tasks: tokenization, POS tagging, named entity recognition, sentiment analysis, machine translation.",
+                    "Modern NLP uses Transformer architectures (BERT, GPT, T5) with attention mechanisms. Techniques include word embeddings (Word2Vec, GloVe), sequence models (RNN, LSTM), and pre-trained language models.",
+                    "NLP applications: chatbots, search engines, language translation, text summarization, question answering, sentiment analysis, and content generation."
+                ]
+            },
+            
+            transformers: {
+                patterns: ["transformer", "transformers", "attention mechanism", "BERT", "GPT", "T5", "attention"],
+                responses: [
+                    "Transformers revolutionized NLP using self-attention mechanisms instead of recurrence. Key models: BERT (bidirectional encoder), GPT (autoregressive decoder), T5 (text-to-text), BART (encoder-decoder).",
+                    "Attention mechanism allows models to focus on relevant parts of input sequences. Multi-head attention captures different types of relationships. Positional encoding handles sequence order without recurrence.",
+                    "Transformer advantages: parallelizable training, better long-range dependencies, transfer learning capabilities. Used in ChatGPT, Google Translate, and most modern language models."
+                ]
+            },
+            
+            // COMPUTER VISION
+            computer_vision: {
+                patterns: ["computer vision", "CV", "image processing", "image recognition", "visual AI", "computer vision applications"],
+                responses: [
+                    "Computer Vision (CV) enables machines to interpret and understand visual information. Key tasks: image classification, object detection, semantic segmentation, face recognition, optical character recognition (OCR).",
+                    "CV techniques: Convolutional Neural Networks (CNNs), image preprocessing, feature extraction, edge detection, histogram analysis. Popular architectures: ResNet, VGG, Inception, YOLO, R-CNN.",
+                    "Applications: autonomous vehicles, medical imaging, surveillance, augmented reality, quality control in manufacturing, facial recognition, and content moderation."
+                ]
+            },
+            
+            cnn: {
+                patterns: ["CNN", "convolutional neural network", "convolution", "pooling", "feature maps"],
+                responses: [
+                    "Convolutional Neural Networks (CNNs) are specialized for processing grid-like data (images). Key components: Convolutional layers (feature detection), Pooling layers (dimensionality reduction), Fully connected layers (classification).",
+                    "CNN operations: Convolution (applies filters/kernels), ReLU activation (non-linearity), Max/Average pooling (downsampling), Dropout (regularization). Popular architectures: LeNet, AlexNet, VGG, ResNet, Inception.",
+                    "CNNs excel at spatial hierarchy learning: early layers detect edges/textures, middle layers detect shapes/patterns, deeper layers detect complex objects and concepts."
+                ]
+            },
+            
+            // MACHINE LEARNING TYPES & ALGORITHMS
+            supervised_learning: {
+                patterns: ["supervised learning", "supervised ML", "labeled data", "classification", "regression"],
+                responses: [
+                    "Supervised Learning uses labeled training data (input-output pairs). Two main types: Classification (predicting categories) and Regression (predicting continuous values). Requires ground truth labels for training.",
+                    "Classification algorithms: Logistic Regression, Decision Trees, Random Forest, SVM, Naive Bayes, Neural Networks. Regression algorithms: Linear Regression, Polynomial Regression, Ridge, Lasso.",
+                    "Evaluation metrics - Classification: Accuracy, Precision, Recall, F1-score, ROC-AUC. Regression: MSE, RMSE, MAE, R-squared. Cross-validation prevents overfitting."
+                ]
+            },
+            
+            unsupervised_learning: {
+                patterns: ["unsupervised learning", "clustering", "dimensionality reduction", "unlabeled data", "pattern discovery"],
+                responses: [
+                    "Unsupervised Learning finds hidden patterns in unlabeled data. Main types: Clustering (grouping similar data), Dimensionality Reduction (feature compression), Association Rules (relationship discovery).",
+                    "Clustering algorithms: K-Means, Hierarchical Clustering, DBSCAN, Gaussian Mixture Models. Dimensionality Reduction: PCA, t-SNE, UMAP, Autoencoders.",
+                    "Applications: customer segmentation, anomaly detection, data compression, feature engineering, exploratory data analysis, and recommendation systems."
+                ]
+            },
+            
+            reinforcement_learning: {
+                patterns: ["reinforcement learning", "RL", "reward", "agent", "environment", "Q-learning"],
+                responses: [
+                    "Reinforcement Learning (RL) trains agents to make decisions through trial and error, receiving rewards/penalties. Key components: Agent, Environment, State, Action, Reward, Policy.",
+                    "RL algorithms: Q-Learning, Deep Q-Networks (DQN), Policy Gradient, Actor-Critic, Proximal Policy Optimization (PPO). Exploration vs Exploitation trade-off is crucial.",
+                    "Applications: game playing (AlphaGo, OpenAI Five), robotics, autonomous vehicles, trading algorithms, resource allocation, and personalized recommendations."
+                ]
+            },
+            
+            // ADVANCED AI TOPICS
+            generative_ai: {
+                patterns: ["generative AI", "GANs", "generative adversarial networks", "VAE", "diffusion models", "content generation"],
+                responses: [
+                    "Generative AI creates new content (text, images, audio, code). Key models: GANs (adversarial training), VAEs (variational autoencoders), Diffusion Models (DALL-E, Stable Diffusion), Autoregressive models (GPT).",
+                    "GANs use two networks: Generator (creates fake data) vs Discriminator (detects fake data). Training involves adversarial competition until generator produces realistic content.",
+                    "Applications: image synthesis, style transfer, data augmentation, text generation, music composition, code generation, and deepfakes (with ethical considerations)."
+                ]
+            },
+            
+            neural_networks: {
+                patterns: ["neural network", "neurons", "perceptron", "multilayer perceptron", "MLP", "artificial neurons"],
+                responses: [
+                    "Neural Networks are inspired by biological neurons. Basic unit: Perceptron (weighted inputs + bias + activation function). Multi-layer networks can learn complex non-linear patterns.",
+                    "Key components: Input layer, Hidden layers, Output layer, Weights, Biases, Activation functions (ReLU, Sigmoid, Tanh). Training uses backpropagation and gradient descent.",
+                    "Types: Feedforward (MLP), Convolutional (CNN), Recurrent (RNN, LSTM, GRU), Transformer, Autoencoder, GAN. Each suited for different data types and tasks."
+                ]
+            },
+            
+            // AI ETHICS & APPLICATIONS
+            ai_ethics: {
+                patterns: ["AI ethics", "bias in AI", "fairness", "explainable AI", "AI safety", "responsible AI"],
+                responses: [
+                    "AI Ethics addresses bias, fairness, transparency, accountability, and safety. Key concerns: algorithmic bias, privacy, job displacement, autonomous weapons, and decision transparency.",
+                    "Bias sources: training data bias, algorithmic bias, confirmation bias. Mitigation: diverse datasets, fairness metrics, bias testing, inclusive development teams, and regular audits.",
+                    "Explainable AI (XAI) makes AI decisions interpretable. Techniques: LIME, SHAP, attention visualization, feature importance. Critical for healthcare, finance, and legal applications."
+                ]
+            },
+            
+            ai_applications: {
+                patterns: ["AI applications", "AI use cases", "AI in industry", "real world AI", "AI examples"],
+                responses: [
+                    "AI Applications span every industry: Healthcare (diagnosis, drug discovery), Finance (fraud detection, trading), Transportation (autonomous vehicles), Entertainment (recommendations, gaming).",
+                    "Business AI: Customer service chatbots, predictive analytics, supply chain optimization, quality control, personalization, and process automation. AI drives digital transformation.",
+                    "Emerging applications: Climate modeling, scientific research acceleration, creative AI (art, music, writing), smart cities, precision agriculture, and space exploration."
+                ]
+            },
+            
+            // TECHNICAL CONCEPTS
+            overfitting: {
+                patterns: ["overfitting", "underfitting", "bias variance tradeoff", "generalization", "model complexity"],
+                responses: [
+                    "Overfitting occurs when models memorize training data but fail on new data. Signs: high training accuracy, low validation accuracy. Causes: too complex model, insufficient data, noise.",
+                    "Prevention techniques: Cross-validation, Regularization (L1/L2), Dropout, Early stopping, Data augmentation, Ensemble methods. Balance between bias (underfitting) and variance (overfitting).",
+                    "Underfitting: model too simple to capture patterns. Solutions: increase model complexity, add features, reduce regularization, train longer. Sweet spot maximizes generalization."
+                ]
+            },
+            
+            feature_engineering: {
+                patterns: ["feature engineering", "feature selection", "data preprocessing", "feature extraction"],
+                responses: [
+                    "Feature Engineering transforms raw data into meaningful inputs for ML models. Steps: data cleaning, handling missing values, encoding categorical variables, scaling numerical features.",
+                    "Techniques: One-hot encoding, label encoding, binning, polynomial features, interaction terms, dimensionality reduction (PCA), feature scaling (normalization, standardization).",
+                    "Feature Selection methods: Filter (correlation, chi-square), Wrapper (recursive elimination), Embedded (LASSO, tree-based importance). Good features improve model performance significantly."
+                ]
+            },
+            
+            // Geography & Countries
+            geography: {
+                patterns: ["capital of", "country", "city", "population", "continent", "geography", "location", "where is"],
+                responses: [
+                    "I can help with geography! Ask me about capitals, countries, continents, or locations.",
+                    "Geography questions are welcome! I know about world capitals, countries, and major cities.",
+                    "I have geographical knowledge! What specific location or country information do you need?"
+                ]
+            },
+            
+            // Science
+            science: {
+                patterns: ["science", "physics", "chemistry", "biology", "atom", "molecule", "gravity", "evolution", "DNA"],
+                responses: [
+                    "Science is fascinating! I can discuss physics, chemistry, biology, and other scientific concepts. What interests you?",
+                    "I love science questions! Whether it's about atoms, gravity, evolution, or other topics, I'm here to help explain.",
+                    "Science covers so many amazing topics! Ask me about any scientific concept you're curious about."
+                ]
+            },
+            
+            // History
+            history: {
+                patterns: ["history", "historical", "when did", "who was", "ancient", "war", "civilization", "empire"],
+                responses: [
+                    "History is full of fascinating events and people! What historical topic or period interests you?",
+                    "I can discuss historical events, figures, and civilizations. What specific aspect of history would you like to explore?",
+                    "Historical knowledge spans thousands of years! Ask me about any era, event, or historical figure."
+                ]
+            },
+            
+            // Health & Medicine
+            health: {
+                patterns: ["health", "medicine", "doctor", "symptoms", "disease", "treatment", "medical", "body", "nutrition"],
+                responses: [
+                    "For medical advice, always consult healthcare professionals. I can provide general health information and encourage healthy habits!",
+                    "Health is important! While I can share general wellness information, please consult doctors for medical concerns.",
+                    "I can discuss general health topics, but remember that professional medical advice should come from qualified healthcare providers."
+                ]
+            },
+            
+            // Entertainment
+            entertainment: {
+                patterns: ["movie", "music", "book", "game", "entertainment", "fun", "hobby", "sport", "celebrity"],
+                responses: [
+                    "Entertainment comes in many forms! I can discuss movies, music, books, games, and sports. What interests you?",
+                    "I enjoy talking about entertainment! Whether it's films, music, literature, or games, what would you like to explore?",
+                    "From movies to music to sports, entertainment is diverse! What type of entertainment are you curious about?"
+                ]
+            },
+            
+            // Food & Cooking
+            food: {
+                patterns: ["food", "recipe", "cooking", "eat", "restaurant", "cuisine", "ingredient", "nutrition", "meal"],
+                responses: [
+                    "Food and cooking are wonderful topics! I can discuss cuisines, ingredients, and general cooking concepts. What interests you?",
+                    "Culinary arts fascinate me! Ask about different cuisines, cooking techniques, or food-related topics.",
+                    "Food brings people together! I can chat about recipes, cuisines, nutrition, and culinary traditions."
+                ]
+            },
+            
+            // Personal Assistant
+            motivation: {
+                patterns: ["motivate me", "inspiration", "quote", "encourage", "positive", "confidence", "success"],
+                responses: [
+                    "\"The only way to do great work is to love what you do.\" - Steve Jobs. You've got this! 💪",
+                    "\"Success is not final, failure is not fatal: it is the courage to continue that counts.\" - Winston Churchill. Keep going! 🌟",
+                    "\"Believe you can and you're halfway there.\" - Theodore Roosevelt. I believe in you! ✨",
+                    "\"The future belongs to those who believe in the beauty of their dreams.\" - Eleanor Roosevelt. Dream big! 🚀"
+                ]
+            },
+            
+            // Jokes & Humor
+            joke: {
+                patterns: ["joke", "funny", "humor", "laugh", "comedy", "amusing", "witty"],
+                responses: [
+                    "Why don't scientists trust atoms? Because they make up everything! 😄",
+                    "I told my computer a joke about UDP... but I'm not sure if it got it! 😂",
+                    "Why do programmers prefer dark mode? Because light attracts bugs! 🐛",
+                    "What do you call a fake noodle? An impasta! 🍝"
+                ]
+            },
+            
+            // Compliments & Praise
+            compliment: {
+                patterns: ["you're smart", "good job", "well done", "impressive", "amazing", "awesome", "great"],
+                responses: [
+                    "Thank you! I'm designed to be helpful and I'm glad I could assist you effectively! 😊",
+                    "That's very kind! I'm constantly learning to provide better responses. Your feedback helps me improve!",
+                    "I appreciate the compliment! My goal is to be as helpful and accurate as possible.",
+                    "Thank you! It's rewarding to know I'm meeting your expectations. Feel free to ask me anything else!"
+                ]
+            },
+            
+            // Capabilities & Features
+            capabilities: {
+                patterns: ["what can you do", "your abilities", "features", "help me", "assist", "capabilities"],
+                responses: [
+                    "I'm an AI expert specializing in: Machine Learning (supervised, unsupervised, reinforcement), Deep Learning (CNNs, RNNs, Transformers), NLP (BERT, GPT, attention mechanisms), Computer Vision (object detection, image classification), plus math, science, and general knowledge!",
+                    "My AI/ML expertise covers: Neural Networks, Feature Engineering, Model Training, Overfitting Prevention, Generative AI (GANs, VAEs), AI Ethics, and real-world applications across industries. I can explain complex concepts simply!",
+                    "I can discuss: TensorFlow/PyTorch frameworks, algorithm selection, bias-variance tradeoff, evaluation metrics, data preprocessing, model deployment, AI safety, and cutting-edge research in artificial intelligence!"
+                ]
+            }
+        };
+
+        // Local Storage Functions
+        function saveToLocalStorage() {
+            localStorage.setItem('aiAgentConversations', JSON.stringify(conversationData));
+            localStorage.setItem('aiAgentSettings', JSON.stringify(settings));
+        }
+
+        function loadFromLocalStorage() {
+            const savedConversations = localStorage.getItem('aiAgentConversations');
+            const savedSettings = localStorage.getItem('aiAgentSettings');
+            
+            if (savedConversations) {
+                conversationData = JSON.parse(savedConversations);
+            }
+            
+            if (savedSettings) {
+                settings = { ...settings, ...JSON.parse(savedSettings) };
+                applySettings();
+            }
+        }
+
+        function applySettings() {
+            document.getElementById('agent-name').textContent = settings.agentName;
+            document.getElementById('welcome-text').textContent = settings.welcomeMessage;
+            document.getElementById('message-input').placeholder = `Ask me anything - confidence threshold: ${settings.confidenceThreshold}`;
+            
+            // Apply colors
+            const container = document.querySelector('.chat-container');
+            container.style.background = `linear-gradient(135deg, ${settings.primaryColor} 0%, ${settings.accentColor} 100%)`;
+            
+            const sendButton = document.getElementById('send-button');
+            sendButton.style.background = `linear-gradient(135deg, ${settings.primaryColor} 0%, ${settings.accentColor} 100%)`;
+            
+            const avatars = document.querySelectorAll('.w-10.h-10, .w-12.h-12');
+            avatars.forEach(avatar => {
+                avatar.style.background = `linear-gradient(135deg, ${settings.primaryColor} 0%, ${settings.accentColor} 100%)`;
+            });
+            
+            // Update settings form
+            document.getElementById('agent-name-input').value = settings.agentName;
+            document.getElementById('welcome-message-input').value = settings.welcomeMessage;
+            document.getElementById('confidence-threshold-input').value = settings.confidenceThreshold;
+            document.getElementById('primary-color-input').value = settings.primaryColor;
+            document.getElementById('accent-color-input').value = settings.accentColor;
+        }
+
+        // Advanced NLP Processing Functions
+        function preprocessText(text) {
+            return text.toLowerCase()
+                      .replace(/[^\w\s]/g, ' ')
+                      .replace(/\s+/g, ' ')
+                      .trim();
+        }
+
+        function tokenize(text) {
+            return preprocessText(text).split(' ').filter(word => word.length > 0);
+        }
+
+        function calculateTFIDF(tokens, intent) {
+            const patterns = intentsDatabase[intent].patterns;
+            let score = 0;
+            let matches = 0;
+            
+            tokens.forEach(token => {
+                patterns.forEach(pattern => {
+                    const patternTokens = tokenize(pattern);
+                    if (patternTokens.includes(token)) {
+                        score += 1 / patternTokens.length;
+                        matches++;
+                    }
+                });
+            });
+            
+            return { score: score / Math.max(tokens.length, 1), matches };
+        }
+
+        function classifyIntent(userInput) {
+            const tokens = tokenize(userInput);
+            let bestIntent = null;
+            let bestScore = 0;
+            let bestMatches = 0;
+            
+            if (isMathExpression(userInput)) {
+                return {
+                    intent: 'math_calculation',
+                    confidence: 0.95,
+                    matches: 1
+                };
+            }
+            
+            Object.keys(intentsDatabase).forEach(intent => {
+                const { score, matches } = calculateTFIDF(tokens, intent);
+                
+                const exactMatch = intentsDatabase[intent].patterns.some(pattern => 
+                    userInput.toLowerCase().includes(pattern.toLowerCase())
+                );
+                
+                const finalScore = exactMatch ? score + 0.3 : score;
+                
+                if (finalScore > bestScore || (finalScore === bestScore && matches > bestMatches)) {
+                    bestScore = finalScore;
+                    bestIntent = intent;
+                    bestMatches = matches;
+                }
+            });
+            
+            const confidence = Math.min(bestScore * 100, 95);
+            
+            return {
+                intent: bestIntent,
+                confidence: confidence,
+                matches: bestMatches
+            };
+        }
+
+        function isMathExpression(input) {
+            const mathPattern = /(\d+\.?\d*)\s*([\+\-\*\/])\s*(\d+\.?\d*)/;
+            return mathPattern.test(input) || 
+                   input.includes('calculate') || 
+                   input.includes('what is') && /\d/.test(input);
+        }
+
+        function solveMathExpression(input) {
+            try {
+                const mathPattern = /(\d+\.?\d*)\s*([\+\-\*\/])\s*(\d+\.?\d*)/;
+                const match = input.match(mathPattern);
+                
+                if (match) {
+                    const num1 = parseFloat(match[1]);
+                    const operator = match[2];
+                    const num2 = parseFloat(match[3]);
+                    let result;
+                    
+                    switch (operator) {
+                        case '+': result = num1 + num2; break;
+                        case '-': result = num1 - num2; break;
+                        case '*': result = num1 * num2; break;
+                        case '/': result = num2 !== 0 ? num1 / num2 : 'Cannot divide by zero'; break;
+                        default: return "I couldn't understand that mathematical operation.";
+                    }
+                    
+                    return `${num1} ${operator} ${num2} = ${result}`;
+                }
+                
+                if (input.includes('percent') || input.includes('%')) {
+                    const percentMatch = input.match(/(\d+\.?\d*)\s*percent\s*of\s*(\d+\.?\d*)/);
+                    if (percentMatch) {
+                        const percent = parseFloat(percentMatch[1]);
+                        const number = parseFloat(percentMatch[2]);
+                        const result = (percent / 100) * number;
+                        return `${percent}% of ${number} = ${result}`;
+                    }
+                }
+                
+                return "I can help with basic arithmetic like addition (+), subtraction (-), multiplication (*), and division (/).";
+            } catch (error) {
+                return "I encountered an error processing that calculation. Please try a simpler format.";
+            }
+        }
+
+        function generateResponse(intent, confidence, userInput) {
+            if (intent === 'math_calculation') {
+                return solveMathExpression(userInput);
+            }
+            
+            if (intent && intentsDatabase[intent]) {
+                const responses = intentsDatabase[intent].responses;
+                return responses[Math.floor(Math.random() * responses.length)];
+            }
+            
+            const fallbacks = [
+                "I'm not entirely sure about that. Could you rephrase your question or ask about something else?",
+                "That's an interesting question! I might not have the specific information you're looking for. Try asking about facts, math, or definitions.",
+                "I don't have a confident answer for that query. I'm best with questions about science, geography, math, definitions, and general knowledge.",
+                "I'm still learning! Could you try asking in a different way, or ask me about topics like technology, history, or calculations?"
+            ];
+            
+            return fallbacks[Math.floor(Math.random() * fallbacks.length)];
+        }
+
+        // Initialize Application
+        function initializeApp() {
+            loadFromLocalStorage();
+            setupEventListeners();
+            renderConversation();
+            updateStatistics();
+        }
+
+        function setupEventListeners() {
+            // Settings
+            document.getElementById('settings-btn').addEventListener('click', openSettings);
+            document.getElementById('close-settings').addEventListener('click', closeSettings);
+            document.getElementById('settings-overlay').addEventListener('click', closeSettings);
+            document.getElementById('save-settings').addEventListener('click', saveSettings);
+            document.getElementById('reset-settings').addEventListener('click', resetSettings);
+            
+            // Stats toggle
+            document.getElementById('stats-btn').addEventListener('click', toggleStats);
+            
+            // Clear and export
+            document.getElementById('clear-chat').addEventListener('click', clearConversation);
+            document.getElementById('export-chat').addEventListener('click', exportData);
+            
+            const form = document.getElementById('chat-form');
+            const input = document.getElementById('message-input');
+            const sendButton = document.getElementById('send-button');
+
+            // Auto-resize textarea
+            input.addEventListener('input', function() {
+                this.style.height = 'auto';
+                this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+            });
+
+            // Handle form submission
+            form.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                const message = input.value.trim();
+                if (message && !isProcessing) {
+                    await processUserInput(message);
+                    input.value = '';
+                    input.style.height = 'auto';
+                }
+            });
+
+            // Handle Enter key
+            input.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    form.dispatchEvent(new Event('submit'));
+                }
+            });
+
+            // Update send button state
+            input.addEventListener('input', function() {
+                sendButton.style.opacity = this.value.trim() ? '1' : '0.7';
+            });
+        }
+
+        function openSettings() {
+            document.getElementById('settings-panel').classList.add('open');
+            document.getElementById('settings-overlay').classList.add('open');
+        }
+
+        function closeSettings() {
+            document.getElementById('settings-panel').classList.remove('open');
+            document.getElementById('settings-overlay').classList.remove('open');
+        }
+
+        function saveSettings() {
+            settings.agentName = document.getElementById('agent-name-input').value;
+            settings.welcomeMessage = document.getElementById('welcome-message-input').value;
+            settings.confidenceThreshold = parseFloat(document.getElementById('confidence-threshold-input').value);
+            settings.primaryColor = document.getElementById('primary-color-input').value;
+            settings.accentColor = document.getElementById('accent-color-input').value;
+            
+            applySettings();
+            saveToLocalStorage();
+            closeSettings();
+            showToast("Settings saved successfully!", "success");
+        }
+
+        function resetSettings() {
+            settings = {
+                agentName: "AI Expert",
+                welcomeMessage: "Hello! I'm your AI Expert with deep knowledge in Artificial Intelligence, Machine Learning, Deep Learning, NLP, and Computer Vision. I can explain everything from neural networks to transformers, CNNs to GANs. Ask me anything about AI/ML!",
+                confidenceThreshold: 0.7,
+                primaryColor: "#6366f1",
+                accentColor: "#8b5cf6"
+            };
+            
+            applySettings();
+            saveToLocalStorage();
+            showToast("Settings reset to defaults!", "success");
+        }
+
+        async function processUserInput(userInput) {
+            isProcessing = true;
+            updateStatus("Processing...");
+            showProcessingIndicator();
+            showTypingIndicator();
+
+            const classification = classifyIntent(userInput);
+            const response = generateResponse(classification.intent, classification.confidence, userInput);
+
+            setTimeout(() => {
+                hideTypingIndicator();
+                hideProcessingIndicator();
+
+                const conversationEntry = {
+                    id: Date.now().toString(),
+                    user_input: userInput,
+                    bot_response: response,
+                    intent: classification.intent || 'unknown',
+                    confidence: Math.round(classification.confidence),
+                    timestamp: new Date().toISOString()
+                };
+
+                conversationData.push(conversationEntry);
+                saveToLocalStorage();
+                renderConversation();
+                updateStatistics();
+
+                isProcessing = false;
+                updateStatus("Ready");
+            }, 1200 + Math.random() * 800);
+        }
+
+        function renderConversation() {
+            const container = document.getElementById('chat-messages');
+            const typingIndicator = document.getElementById('typing-indicator');
+            
+            const existingMessages = container.querySelectorAll('.conversation-message');
+            existingMessages.forEach(msg => msg.remove());
+
+            conversationData.forEach(entry => {
+                const userMessage = createMessageElement(entry.user_input, 'user', entry);
+                const botMessage = createMessageElement(entry.bot_response, 'bot', entry);
+                
+                container.insertBefore(userMessage, typingIndicator.parentElement);
+                container.insertBefore(botMessage, typingIndicator.parentElement);
+            });
+
+            scrollToBottom();
+        }
+
+        function createMessageElement(message, sender, data = null) {
+            const isUser = sender === 'user';
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `conversation-message flex items-start gap-3 ${isUser ? 'flex-row-reverse' : ''}`;
+
+            messageDiv.innerHTML = `
+                <div class="w-10 h-10 rounded-full flex items-center justify-center text-white text-lg" 
+                     style="background: ${isUser ? 'rgba(255, 255, 255, 0.2)' : `linear-gradient(135deg, ${settings.primaryColor} 0%, ${settings.accentColor} 100%)`};">
+                    ${isUser ? '👤' : '🤖'}
+                </div>
+                <div class="message-bubble max-w-md px-5 py-4 rounded-2xl ${isUser ? 'rounded-tr-md' : 'rounded-tl-md'} shadow-lg" 
+                     style="background: ${isUser ? settings.primaryColor : 'rgba(255, 255, 255, 0.95)'}; color: ${isUser ? 'white' : '#1f2937'};">
+                    <div class="message-content">${formatMessage(message)}</div>
+                    <div class="flex items-center justify-between mt-2 text-xs">
+                        <span class="opacity-60">
+                            ${data ? new Date(data.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : 'now'}
+                        </span>
+                        ${!isUser && data ? `
+                            <div class="flex items-center gap-1">
+                                <span class="confidence-badge">${data.confidence}%</span>
+                                <span class="intent-badge">${data.intent}</span>
+                            </div>
+                        ` : ''}
+                    </div>
+                </div>
+            `;
+
+            return messageDiv;
+        }
+
+        function formatMessage(content) {
+            return content
+                .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                .replace(/\*(.*?)\*/g, '<em>$1</em>')
+                .replace(/\n/g, '<br>');
+        }
+
+        function showTypingIndicator() {
+            document.getElementById('typing-indicator').style.display = 'flex';
+            scrollToBottom();
+        }
+
+        function hideTypingIndicator() {
+            document.getElementById('typing-indicator').style.display = 'none';
+        }
+
+        function showProcessingIndicator() {
+            document.getElementById('processing-indicator').style.display = 'block';
+        }
+
+        function hideProcessingIndicator() {
+            document.getElementById('processing-indicator').style.display = 'none';
+        }
+
+        function updateStatus(status) {
+            document.getElementById('status-text').textContent = status;
+        }
+
+        function updateStatistics() {
+            const totalQueries = conversationData.length;
+            const threshold = settings.confidenceThreshold;
+            
+            const successfulMatches = conversationData.filter(entry => entry.confidence >= (threshold * 100)).length;
+            const totalConfidence = conversationData.reduce((sum, entry) => sum + entry.confidence, 0);
+            const avgConfidence = totalQueries > 0 ? Math.round(totalConfidence / totalQueries) : 0;
+            
+            const intentCounts = {};
+            conversationData.forEach(entry => {
+                intentCounts[entry.intent] = (intentCounts[entry.intent] || 0) + 1;
+            });
+            
+            const topIntent = Object.keys(intentCounts).reduce((a, b) => 
+                intentCounts[a] > intentCounts[b] ? a : b, '-'
+            );
+
+            document.getElementById('conversation-count').textContent = totalQueries;
+            document.getElementById('accuracy-rate').textContent = totalQueries > 0 ? 
+                Math.round((successfulMatches / totalQueries) * 100) + '%' : '0%';
+            
+            document.getElementById('total-queries').textContent = totalQueries;
+            document.getElementById('successful-matches').textContent = successfulMatches;
+            document.getElementById('avg-confidence').textContent = avgConfidence + '%';
+            document.getElementById('top-intent').textContent = topIntent;
+        }
+
+        function toggleStats() {
+            const panel = document.getElementById('stats-panel');
+            panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+        }
+
+        function scrollToBottom() {
+            const container = document.getElementById('chat-messages');
+            setTimeout(() => {
+                container.scrollTop = container.scrollHeight;
+            }, 100);
+        }
+
+        function showToast(message, type = 'error') {
+            const toast = document.createElement('div');
+            const bgColor = type === 'success' ? 'bg-green-500' : 'bg-red-500';
+            const icon = type === 'success' ? '✅' : '❌';
+            
+            toast.className = `fixed top-4 right-4 ${bgColor} text-white px-4 py-3 rounded-lg shadow-lg z-50 flex items-center gap-2 transform transition-all duration-300 translate-x-full`;
+            toast.innerHTML = `
+                <span>${icon}</span>
+                <span>${message}</span>
+                <button onclick="this.parentElement.remove()" class="ml-2 text-white hover:text-gray-200">×</button>
+            `;
+            
+            document.body.appendChild(toast);
+            
+            setTimeout(() => toast.classList.remove('translate-x-full'), 10);
+            setTimeout(() => {
+                if (toast.parentElement) {
+                    toast.classList.add('translate-x-full');
+                    setTimeout(() => toast.remove(), 300);
+                }
+            }, 4000);
+        }
+
+        async function clearConversation() {
+            if (conversationData.length === 0) {
+                showToast("No conversation data to clear", "info");
+                return;
+            }
+
+            const confirmDiv = document.createElement('div');
+            confirmDiv.className = 'fixed inset-0 bg-black/50 flex items-center justify-center z-50';
+            confirmDiv.innerHTML = `
+                <div class="bg-white rounded-lg p-6 max-w-sm mx-4 shadow-xl">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-3">Clear All Data?</h3>
+                    <p class="text-gray-600 mb-4">This will permanently delete all ${conversationData.length} conversation entries and reset statistics.</p>
+                    <div class="flex gap-3 justify-end">
+                        <button id="cancel-clear" class="px-4 py-2 text-gray-600 hover:text-gray-800 transition-colors">Cancel</button>
+                        <button id="confirm-clear" class="px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors">Clear All</button>
+                    </div>
+                </div>
+            `;
+            
+            document.body.appendChild(confirmDiv);
+            
+            document.getElementById('cancel-clear').onclick = () => confirmDiv.remove();
+            document.getElementById('confirm-clear').onclick = () => {
+                confirmDiv.remove();
+                conversationData = [];
+                saveToLocalStorage();
+                renderConversation();
+                updateStatistics();
+                showToast("All conversation data cleared successfully", "success");
+            };
+        }
+
+        function exportData() {
+            if (conversationData.length === 0) {
+                showToast("No data to export", "info");
+                return;
+            }
+            
+            let exportText = `AI Agent Conversation Data Export\n`;
+            exportText += `Agent: ${settings.agentName}\n`;
+            exportText += `Exported: ${new Date().toLocaleString()}\n`;
+            exportText += `Total Conversations: ${conversationData.length}\n`;
+            exportText += '='.repeat(60) + '\n\n';
+
+            conversationData.forEach((entry, index) => {
+                const timestamp = new Date(entry.timestamp).toLocaleString();
+                exportText += `Conversation ${index + 1} [${timestamp}]\n`;
+                exportText += `Intent: ${entry.intent} (Confidence: ${entry.confidence}%)\n`;
+                exportText += `User: ${entry.user_input}\n`;
+                exportText += `AI: ${entry.bot_response}\n`;
+                exportText += '-'.repeat(40) + '\n\n';
+            });
+
+            const totalQueries = conversationData.length;
+            const avgConfidence = Math.round(conversationData.reduce((sum, entry) => sum + entry.confidence, 0) / totalQueries);
+            
+            exportText += `\nSTATISTICS:\n`;
+            exportText += `Total Queries: ${totalQueries}\n`;
+            exportText += `Average Confidence: ${avgConfidence}%\n`;
+            exportText += `Export completed at: ${new Date().toLocaleString()}\n`;
+
+            const blob = new Blob([exportText], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `ai-agent-data-${new Date().toISOString().split('T')[0]}.txt`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+
+            showToast("Conversation data exported successfully", "success");
+        }
+
+        // Initialize when page loads
+        document.addEventListener('DOMContentLoaded', initializeApp);
+    </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'99829308f5573a37',t:'MTc2MjA3NTQxOS4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
